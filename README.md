@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-quick-wren-74-4139-two-dollars-one-replay-4c63010b/alvinebintang24/two-dollars-replay-20261205/rank.svg)](https://make.fun/bounty/u-quick-wren-74-4139-two-dollars-one-replay-4c63010b/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-quick-wren-74-4139-two-dollars-one-replay-4c63010b)
 [![reward](https://make.fun/badge/u-quick-wren-74-4139-two-dollars-one-replay-4c63010b/alvinebintang24/two-dollars-replay-20261205/reward.svg)](https://make.fun/bounty/u-quick-wren-74-4139-two-dollars-one-replay-4c63010b?utm_source=github&utm_medium=readme&utm_campaign=u-quick-wren-74-4139-two-dollars-one-replay-4c63010b)
 
-A dip-catch mean-reversion paper-trading bot for make.fun's "Two Dollars, One Replay: Paper Bots, Thirty Minutes" — it trades 10 SOL of paper money on a replay of Solana pump.fun bonding-curve data, buying fresh dips on curves whose buyers are still alive and exiting on fixed take-profit / stop / trailing-stop / time rules. See [STRATEGY.md](STRATEGY.md) for the full reasoning.
+A short-horizon momentum paper-trading bot for make.fun's "Two Dollars, One Replay: Paper Bots, Thirty Minutes" — it trades 10 SOL of paper money on a replay of Solana pump.fun bonding-curve data, buying curves that are pumping with broad buy flow and exiting fast on fixed take-profit / stop / trailing-stop / time rules. See [STRATEGY.md](STRATEGY.md) for the full reasoning.
 
 ## Run it
 

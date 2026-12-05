@@ -1,51 +1,56 @@
-# Strategy: dip-catch mean reversion on seasoned pump.fun curves
+# Strategy: short-horizon momentum on pump.fun curves
 
 ## The idea in one paragraph
 
-Most pump.fun curves bleed out after launch, but the curves that keep attracting
-buyers bounce after sharp pullbacks. This bot buys a **fresh dip** — price at
-least 12% under its 48-slot high — only on a curve whose longer-window flow is
-still net positive, with many distinct buyers, and whose last few trades already
-show buying resuming. It then exits on a fixed take-profit, a fixed stop, a
-trailing stop once in profit, a hard time limit, or a single large sell.
+On pump.fun, a curve that is actively pumping with broad, accelerating buy flow
+tends to keep pumping for a little while — herding follows the tape. This bot
+buys strength: price up over a short window, sitting near its window high, with
+several distinct buyers and positive net inflow, on a curve old enough to have
+survived the launch dump. It exits fast — fixed take-profit, tight stop,
+trailing stop once in profit, a short time limit, or a single large sell.
 
-## Why this, and not momentum
+## Why momentum, and why fast exits
 
-Chasing strength on pump.fun means buying after the move has already happened,
-into the teeth of the 1.25% curve fee plus tx fees, and usually into the dump that
-follows a pump. Buying the dip instead gets a better entry price on the same
-curves, and the filters (net-positive 240-slot flow, 8+ distinct buyers, buying
-already resuming in the last 12 slots) are there to separate a dip in a live
-curve from a dead curve still sliding to zero. A dip with no buyers behind it is
-not a bargain; it is a rug in progress.
+Earlier in this session a dip-catch mean-reversion version of this bot was
+graded on the dev window three times (net PnL −0.089, −0.202 and −0.136 SOL,
+win rate stuck near 30%): dips on these curves mostly keep dipping, and the
+1.25% curve fee plus tx fees eat the small bounces that do come. Buying
+strength instead means entering with the flow rather than against it, and the
+short hold (600 slots, about 4 minutes) plus tight stop are there because a
+pump.fun pump that is going to reverse usually does so within minutes. The
+edge, if any, is catching the continuation of a move that is already under way
+and getting out before the dump.
 
 ## Entry rules (all must hold)
 
-- Curve seasoned: at least 240 slots since its CreateEvent (fresh launches are
+- Curve seasoned: at least 120 slots since its CreateEvent (fresh launches are
   mostly bundled and dumped).
-- Real SOL reserves between 2 and 70 SOL (liquid enough to exit; far from
+- Real SOL reserves between 3 and 80 SOL (liquid enough to exit; far from
   completion).
-- Price now at least 12% below the highest price in the last 48 slots.
-- Net SOL flow over the last 240 slots is positive (buys exceed sells).
-- At least 8 distinct buying wallets over the last 240 slots.
-- At least 5 buy trades in the last 48 slots.
-- Buying resuming: at least 2 buys and positive net flow in the last 12 slots.
+- Price up at least 6% over the last 30 slots, but no more than 100% (skip
+  curves that already went vertical inside one window).
+- Price now at least 97% of the highest price in the last 30 slots (holding
+  near its high, not already rolling over).
+- Net SOL flow over the last 30 slots at least +0.5 SOL.
+- At least 4 buy trades and at least 4 distinct buying wallets in the window
+  (broad buying, not one wallet pumping alone).
 - Not already held; at least 120 slots since the last exit on this curve;
   at most 2 entries per curve over the run.
 
 ## Sizing
 
-- 0.08 SOL per entry, capped by the 1%-of-real-reserve order cap and by free cash.
-- At most 4 dip positions open at once (the 5th position slot is reserved for
-  probes); at most 8 SOL at cost across all positions.
-- One buy per entry — no pyramiding. A dip that keeps dipping is not averaged down.
+- 0.10 SOL per entry, capped by the 1%-of-real-reserve order cap and by free cash.
+- At most 4 momentum positions open at once (the 5th position slot is reserved
+  for probes); at most 8 SOL at cost across all positions.
+- One buy per entry — no pyramiding. Chasing a runner with ever-bigger size is
+  how a good entry turns into a top-tick.
 
 ## Exit rules (sell the whole position)
 
-- Take profit: net value >= cost x 1.10.
-- Stop loss: net value <= cost x 0.86.
-- Trailing stop: once value reaches cost x 1.06, exit if it falls 6% under its peak.
-- Time limit: exit after 1200 slots held (about 8 minutes).
+- Take profit: net value >= cost x 1.12.
+- Stop loss: net value <= cost x 0.92.
+- Trailing stop: once value reaches cost x 1.05, exit if it falls 5% under its peak.
+- Time limit: exit after 600 slots held (about 4 minutes).
 - Capitulation: any single recorded sell of 2 SOL or more on the curve.
 - A curve that completes is closed by the replay itself.
 
@@ -70,9 +75,11 @@ identical action logs.
 
 ## Risks, stated plainly
 
-- Mean reversion fails when a curve is dying rather than dipping; the demand
-  filters reduce this but cannot remove it.
-- In a 6-hour final window the bot may see far fewer dips than in the 24-hour
-  dev window; the probe mechanism keeps the coin count up, but probes cost fees.
-- Fees are ~3% round-trip on a 0.08 SOL trade, so the take-profit must clear
+- Momentum fails when the move is already over at entry: the bot can buy the
+  top of a pump and ride the dump to its stop.
+- Fees are ~3% round-trip on a 0.10 SOL trade, so the take-profit must clear
   that bar on most winners; the win rate matters more than the size of wins.
+- In a 6-hour final window the bot may see far fewer pumps than in the 24-hour
+  dev window; the probe mechanism keeps the coin count up, but probes cost fees.
+- Dev-window results are one small sample: the stress copies in `grade-local
+  --stress` say how much of the score leans on this window's particular coins.

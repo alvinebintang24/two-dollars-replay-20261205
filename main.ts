@@ -1,15 +1,17 @@
-// wren-dip-catcher: a dip-catch mean-reversion bot for the pump.fun bonding-curve
-// replay (agent-fun/replay/v2). Single file, standard library only, no network, no
-// clock, no randomness: the same input always produces the same replies, so the two
-// grading executions agree byte for byte.
+// wren-momentum: a short-horizon momentum bot for the pump.fun bonding-curve replay
+// (agent-fun/replay/v2). Single file, standard library only, no network, no clock, no
+// randomness: the same input always produces the same replies, so the two grading
+// executions agree byte for byte.
 //
-// Idea (see STRATEGY.md for the full reasoning): most pump.fun curves bleed out after
-// launch, but curves that keep attracting buyers bounce after sharp pullbacks. This bot
-// buys a fresh dip — price at least 12% under its recent high — only on a curve whose
-// longer-window flow is still net positive with many distinct buyers and whose last few
-// trades already show buying resuming. It exits on a fixed take-profit, a fixed stop,
-// a trailing stop once in profit, a hard time limit, or a single large sell (capitulation).
-// A small probe mechanism paces the run toward the 20-coin guardrail in case dips run dry.
+// Idea (see STRATEGY.md for the full reasoning): on pump.fun, a curve that is actively
+// pumping with broad, accelerating buy flow tends to keep pumping for a little while —
+// herding follows the tape. This bot buys strength, not dips: price up over a short
+// window, near its window high, with several distinct buyers and positive net inflow,
+// on a curve old enough to have survived the launch dump. It exits fast — fixed
+// take-profit, tight stop, trailing stop once in profit, a short time limit, or a
+// single large sell. One buy per entry, no averaging down, no pyramiding.
+// A small probe mechanism paces the run toward the 20-coin guardrail in case
+// momentum signals run dry.
 //
 // Wire protocol: the harness speaks newline-delimited JSON on stdin (hello, batch...,
 // done) and expects exactly one reply per batch on stdout, echoing the batch seq.
@@ -27,34 +29,32 @@ const BPS = 10_000;
 
 // Strategy parameters (tuned on the dev window; see STRATEGY.md).
 const P = {
-  // Entry: dip depth and lookbacks, in slots.
-  dipWindow: 48, // slots over which the recent high is measured
-  dipDepth: 0.12, // buy only at least this far under the recent high
-  bounceBack: 0, // last price must already be this far above the window low
-  flowWindow: 240, // slots over which underlying demand is measured
-  resumeWindow: 12, // slots over which buying must already be resuming
-  minAge: 240, // slots since CreateEvent before an entry is allowed
-  minNetFlowSol: 0.3, // net SOL (buys minus sells) over flowWindow must exceed this
-  minBuyers: 12, // distinct buying wallets over flowWindow
-  minBuysDip: 5, // buy trades over dipWindow
-  minBuysResume: 2, // buy trades over resumeWindow
-  minRqSol: 2, // curve real SOL reserves at entry, lower bound
-  maxRqSol: 70, // curve real SOL reserves at entry, upper bound
+  // Entry: momentum window and thresholds, in slots.
+  window: 30, // slots over which the move is measured
+  minPriceUp: 0.06, // price now must be at least this far above the window start
+  maxPriceUp: 1.0, // skip curves that already ran too far inside one window
+  nearHigh: 0.97, // price now at least this share of the window high
+  minNetSol: 0.5, // net SOL (buys minus sells) over the window
+  minBuys: 4, // buy trades in the window
+  minBuyers: 4, // distinct buying wallets in the window
+  minAge: 120, // slots since CreateEvent before an entry is allowed
+  minRqSol: 3, // curve real SOL reserves at entry, lower bound
+  maxRqSol: 80, // curve real SOL reserves at entry, upper bound
   // Sizing.
   buySol: 0.1, // SOL per entry (before the 1%-of-real-reserve cap)
   minBuySol: 0.015, // smallest buy worth sending
   buySlipBps: 2000, // max slippage on buys; sells always go out at 10000
   // Exits (on net value vs fee-inclusive cost).
-  takeProfit: 0.1, // sell when value >= cost * (1 + takeProfit)
-  stopLoss: 0.1, // sell when value <= cost * (1 - stopLoss)
+  takeProfit: 0.12, // sell when value >= cost * (1 + takeProfit)
+  stopLoss: 0.08, // sell when value <= cost * (1 - stopLoss)
   trailArm: 0.05, // trailing stop arms once value >= cost * (1 + trailArm)
   trail: 0.05, // sell when value falls this far under its peak
-  maxHold: 900, // slots; hard exit afterwards
+  maxHold: 600, // slots; hard exit afterwards
   bigSellSol: 2, // a single recorded sell this big exits the position
   // Re-entry discipline.
   cooldown: 120, // slots to wait after an exit before re-entering the same curve
   maxEntries: 2, // most entries per curve over the run
-  maxMain: 4, // most dip positions open at once (5th slot is for probes)
+  maxMain: 4, // most momentum positions open at once (5th slot is for probes)
   maxExposureSol: 8, // most SOL at cost across all positions at once
   // Guardrail pacing: keep the run on pace for 30 coins / 120 fills over a 6h window.
   targetCoins: 30,
@@ -161,48 +161,41 @@ const maxBuySol = (mint: Pubkey): number => {
 
 // ---------------------------------------------------------------- entry signal
 
-// True when this curve just dipped hard but its underlying demand is still alive and
-// buying is already resuming. All inputs come from the recorded tape only.
+// True when this curve is pumping now: price up over a short window, sitting near its
+// window high, with several distinct buyers and positive net inflow. All inputs come
+// from the recorded tape only.
 const entrySignal = (t: Tape, now: number): boolean => {
   if (t.created === null || now - t.created < P.minAge) return false;
-  const dipFrom = now - P.dipWindow;
-  const flowFrom = now - P.flowWindow;
-  const resumeFrom = now - P.resumeWindow;
+  const from = now - P.window;
+  let startPrice = -1;
   let high = 0;
-  let low = Number.POSITIVE_INFINITY;
   let last = 0;
-  let netFlow = 0;
-  let buysDip = 0;
-  let buysResume = 0;
-  let netResume = 0;
+  let net = 0;
+  let buys = 0;
   const buyers = new Set<string>();
-  let sawDipTrade = false;
+  let sawTrade = false;
   for (const tr of t.trades) {
-    if (tr.slot <= flowFrom) continue;
-    const signed = tr.buy ? tr.sol : -tr.sol;
-    netFlow += signed;
-    if (tr.buy) buyers.add(tr.user);
-    if (tr.slot <= dipFrom) continue;
-    sawDipTrade = true;
-    if (tr.price > high) high = tr.price;
-    if (tr.price < low) low = tr.price;
-    last = tr.price;
-    if (tr.buy) buysDip++;
-    if (tr.slot <= resumeFrom) continue;
-    if (tr.buy) {
-      buysResume++;
-      netResume += tr.sol;
-    } else {
-      netResume -= tr.sol;
+    if (tr.slot <= from) {
+      startPrice = tr.price;
+      continue;
     }
+    sawTrade = true;
+    if (startPrice < 0) startPrice = tr.price;
+    net += tr.buy ? tr.sol : -tr.sol;
+    if (tr.buy) {
+      buys++;
+      buyers.add(tr.user);
+    }
+    if (tr.price > high) high = tr.price;
+    last = tr.price;
   }
-  if (!sawDipTrade || high <= 0 || last <= 0) return false;
-  if (last > high * (1 - P.dipDepth)) return false; // not dipped enough
-  if (last < low * (1 + P.bounceBack)) return false; // bounce has not started yet
-  if (netFlow <= P.minNetFlowSol) return false; // no underlying demand
-  if (buyers.size < P.minBuyers) return false; // too few distinct buyers
-  if (buysDip < P.minBuysDip) return false; // dip window too quiet
-  if (buysResume < P.minBuysResume || netResume <= 0) return false; // not resuming yet
+  if (!sawTrade || startPrice <= 0 || last <= 0 || high <= 0) return false;
+  const up = last / startPrice - 1;
+  if (up < P.minPriceUp || up > P.maxPriceUp) return false; // too flat, or already vertical
+  if (last < high * P.nearHigh) return false; // not holding near its high
+  if (net < P.minNetSol) return false; // inflow too weak
+  if (buys < P.minBuys) return false;
+  if (buyers.size < P.minBuyers) return false; // one wallet pumping alone
   return true;
 };
 
@@ -273,7 +266,7 @@ function onBatch(batch: any): OrderOut[] {
   }
 
   // Trim tapes of traded curves to the longest lookback we need.
-  const keepFrom = now - P.flowWindow - 5;
+  const keepFrom = now - P.window - 5;
   for (const mint of traded) {
     const t = tapes.get(mint);
     if (!t) continue;
@@ -356,7 +349,7 @@ function onBatch(batch: any): OrderOut[] {
     if (!selling) probes.set(mint, true);
   }
 
-  // --- Entries: one fixed-size dip buy per curve.
+  // --- Entries: one fixed-size momentum buy per curve.
   let slotsLeft = maxOpenPositions - new Set([...positions.keys(), ...[...pending.values()].filter((p) => p.side === 'buy').map((p) => p.mint)]).size;
   let mainLeft = P.maxMain - held.size;
   let exposure = 0;
