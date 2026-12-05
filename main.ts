@@ -29,7 +29,8 @@ const BPS = 10_000;
 const P = {
   // Entry: dip depth and lookbacks, in slots.
   dipWindow: 48, // slots over which the recent high is measured
-  dipDepth: 0.12, // buy only at least this far under the recent high
+  dipDepth: 0.15, // buy only at least this far under the recent high
+  bounceBack: 0.02, // last price must already be this far above the window low
   flowWindow: 240, // slots over which underlying demand is measured
   resumeWindow: 12, // slots over which buying must already be resuming
   minAge: 240, // slots since CreateEvent before an entry is allowed
@@ -44,11 +45,11 @@ const P = {
   minBuySol: 0.015, // smallest buy worth sending
   buySlipBps: 2000, // max slippage on buys; sells always go out at 10000
   // Exits (on net value vs fee-inclusive cost).
-  takeProfit: 0.1, // sell when value >= cost * (1 + takeProfit)
-  stopLoss: 0.14, // sell when value <= cost * (1 - stopLoss)
-  trailArm: 0.06, // trailing stop arms once value >= cost * (1 + trailArm)
-  trail: 0.06, // sell when value falls this far under its peak
-  maxHold: 1200, // slots; hard exit afterwards
+  takeProfit: 0.18, // sell when value >= cost * (1 + takeProfit)
+  stopLoss: 0.12, // sell when value <= cost * (1 - stopLoss)
+  trailArm: 0.08, // trailing stop arms once value >= cost * (1 + trailArm)
+  trail: 0.08, // sell when value falls this far under its peak
+  maxHold: 2400, // slots; hard exit afterwards
   bigSellSol: 2, // a single recorded sell this big exits the position
   // Re-entry discipline.
   cooldown: 120, // slots to wait after an exit before re-entering the same curve
@@ -168,6 +169,7 @@ const entrySignal = (t: Tape, now: number): boolean => {
   const flowFrom = now - P.flowWindow;
   const resumeFrom = now - P.resumeWindow;
   let high = 0;
+  let low = Number.POSITIVE_INFINITY;
   let last = 0;
   let netFlow = 0;
   let buysDip = 0;
@@ -183,6 +185,7 @@ const entrySignal = (t: Tape, now: number): boolean => {
     if (tr.slot <= dipFrom) continue;
     sawDipTrade = true;
     if (tr.price > high) high = tr.price;
+    if (tr.price < low) low = tr.price;
     last = tr.price;
     if (tr.buy) buysDip++;
     if (tr.slot <= resumeFrom) continue;
@@ -195,6 +198,7 @@ const entrySignal = (t: Tape, now: number): boolean => {
   }
   if (!sawDipTrade || high <= 0 || last <= 0) return false;
   if (last > high * (1 - P.dipDepth)) return false; // not dipped enough
+  if (last < low * (1 + P.bounceBack)) return false; // bounce has not started yet
   if (netFlow <= P.minNetFlowSol) return false; // no underlying demand
   if (buyers.size < P.minBuyers) return false; // too few distinct buyers
   if (buysDip < P.minBuysDip) return false; // dip window too quiet
