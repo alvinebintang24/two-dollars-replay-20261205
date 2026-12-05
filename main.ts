@@ -29,27 +29,27 @@ const BPS = 10_000;
 const P = {
   // Entry: dip depth and lookbacks, in slots.
   dipWindow: 48, // slots over which the recent high is measured
-  dipDepth: 0.15, // buy only at least this far under the recent high
-  bounceBack: 0.02, // last price must already be this far above the window low
+  dipDepth: 0.12, // buy only at least this far under the recent high
+  bounceBack: 0, // last price must already be this far above the window low
   flowWindow: 240, // slots over which underlying demand is measured
   resumeWindow: 12, // slots over which buying must already be resuming
   minAge: 240, // slots since CreateEvent before an entry is allowed
-  minNetFlowSol: 0.0, // net SOL (buys minus sells) over flowWindow must exceed this
-  minBuyers: 8, // distinct buying wallets over flowWindow
+  minNetFlowSol: 0.3, // net SOL (buys minus sells) over flowWindow must exceed this
+  minBuyers: 12, // distinct buying wallets over flowWindow
   minBuysDip: 5, // buy trades over dipWindow
   minBuysResume: 2, // buy trades over resumeWindow
   minRqSol: 2, // curve real SOL reserves at entry, lower bound
   maxRqSol: 70, // curve real SOL reserves at entry, upper bound
   // Sizing.
-  buySol: 0.08, // SOL per entry (before the 1%-of-real-reserve cap)
+  buySol: 0.1, // SOL per entry (before the 1%-of-real-reserve cap)
   minBuySol: 0.015, // smallest buy worth sending
   buySlipBps: 2000, // max slippage on buys; sells always go out at 10000
   // Exits (on net value vs fee-inclusive cost).
-  takeProfit: 0.18, // sell when value >= cost * (1 + takeProfit)
-  stopLoss: 0.12, // sell when value <= cost * (1 - stopLoss)
-  trailArm: 0.08, // trailing stop arms once value >= cost * (1 + trailArm)
-  trail: 0.08, // sell when value falls this far under its peak
-  maxHold: 2400, // slots; hard exit afterwards
+  takeProfit: 0.1, // sell when value >= cost * (1 + takeProfit)
+  stopLoss: 0.1, // sell when value <= cost * (1 - stopLoss)
+  trailArm: 0.05, // trailing stop arms once value >= cost * (1 + trailArm)
+  trail: 0.05, // sell when value falls this far under its peak
+  maxHold: 900, // slots; hard exit afterwards
   bigSellSol: 2, // a single recorded sell this big exits the position
   // Re-entry discipline.
   cooldown: 120, // slots to wait after an exit before re-entering the same curve
