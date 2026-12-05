@@ -45,11 +45,11 @@ const P = {
   minBuySol: 0.015, // smallest buy worth sending
   buySlipBps: 2000, // max slippage on buys; sells always go out at 10000
   // Exits (on net value vs fee-inclusive cost).
-  takeProfit: 0.2, // sell when value >= cost * (1 + takeProfit)
-  stopLoss: 0.12, // sell when value <= cost * (1 - stopLoss)
-  trailArm: 0.1, // trailing stop arms once value >= cost * (1 + trailArm)
-  trail: 0.1, // sell when value falls this far under its peak
-  maxHold: 2400, // slots; hard exit afterwards
+  takeProfit: 0.08, // sell when value >= cost * (1 + takeProfit)
+  stopLoss: 0.08, // sell when value <= cost * (1 - stopLoss)
+  trailArm: 0.04, // trailing stop arms once value >= cost * (1 + trailArm)
+  trail: 0.04, // sell when value falls this far under its peak
+  maxHold: 600, // slots; hard exit afterwards
   bigSellSol: 2, // a single recorded sell this big exits the position
   // Re-entry discipline.
   cooldown: 120, // slots to wait after an exit before re-entering the same curve
