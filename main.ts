@@ -13,6 +13,9 @@
 //
 // Wire protocol: the harness speaks newline-delimited JSON on stdin (hello, batch...,
 // done) and expects exactly one reply per batch on stdout, echoing the batch seq.
+//
+// Units: reserves are kept in raw units everywhere (quote reserves in lamports, token
+// reserves in token base units); SOL conversions happen only at the point of use.
 
 import { createInterface } from 'node:readline';
 
@@ -89,9 +92,9 @@ interface Held {
 }
 
 interface CurveReserves {
-  vq: number; // virtual quote (SOL) reserves
-  vt: number; // virtual token reserves
-  rq: number; // real quote (SOL) reserves
+  vq: number; // virtual quote reserves, lamports
+  vt: number; // virtual token reserves, token base units
+  rq: number; // real quote reserves, lamports
 }
 
 // ---------------------------------------------------------------- state
@@ -240,7 +243,7 @@ function onBatch(batch: any): OrderOut[] {
       t.created = e.slot;
       const c = curveOf(e.mint);
       c.created = e.slot;
-      c.vq = Number(e.virtual_quote_reserves) / LAMPORTS_PER_SOL;
+      c.vq = Number(e.virtual_quote_reserves);
       c.vt = Number(e.virtual_token_reserves);
       c.rq = 0;
     } else if (e.event === 'TradeEvent') {
@@ -256,9 +259,9 @@ function onBatch(batch: any): OrderOut[] {
       traded.add(e.mint);
       if (!e.is_buy && sol >= P.bigSellSol) bigSell.add(e.mint);
       const c = curveOf(e.mint);
-      c.vq = Number(e.virtual_quote_reserves) / LAMPORTS_PER_SOL;
+      c.vq = Number(e.virtual_quote_reserves);
       c.vt = Number(e.virtual_token_reserves);
-      c.rq = Number(e.real_quote_reserves) / LAMPORTS_PER_SOL;
+      c.rq = Number(e.real_quote_reserves);
     } else if (e.event === 'CompleteEvent') {
       tapeOf(e.mint).complete = true;
       curveOf(e.mint).complete = true;
@@ -279,9 +282,9 @@ function onBatch(batch: any): OrderOut[] {
   for (const m of batch.marks ?? []) {
     const c = curves.get(m.mint);
     if (c === undefined) continue;
-    c.vq = Number(m.virtual_quote_reserves) / LAMPORTS_PER_SOL;
+    c.vq = Number(m.virtual_quote_reserves);
     c.vt = Number(m.virtual_token_reserves);
-    c.rq = Number(m.real_quote_reserves) / LAMPORTS_PER_SOL;
+    c.rq = Number(m.real_quote_reserves);
   }
 
   const pendingByMint = new Map<Pubkey, number>();
